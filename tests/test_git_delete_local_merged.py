@@ -81,7 +81,7 @@ def test_defers_in_use_worktree_branches_to_second_confirmation(tmp_path):
     assert result.returncode == 0
     assert "Merged branches that will be deleted now" in result.stdout
     assert "merged_free" in result.stdout
-    assert "Merged branches currently checked out in other worktrees" in result.stdout
+    assert "Merged branches checked out in other worktrees" in result.stdout
     assert "merged_in_use" in result.stdout
     assert "Skipped in-use merged branches." in result.stdout
     assert not branch_exists(repo, "merged_free")
@@ -89,7 +89,27 @@ def test_defers_in_use_worktree_branches_to_second_confirmation(tmp_path):
 
 
 def test_deletes_in_use_branches_when_second_prompt_confirmed(tmp_path):
-    repo, _ = init_repo_with_merged_branches(tmp_path)
+    repo, worktree_path = init_repo_with_merged_branches(tmp_path)
+
+    result = run(
+        [str(SCRIPT_PATH)],
+        cwd=repo,
+        input_text="y\ny\n",
+    )
+
+    assert result.returncode == 0
+    assert not branch_exists(repo, "merged_free")
+    assert not branch_exists(repo, "merged_in_use")
+    assert not worktree_path.exists()
+    assert "Removed worktree" in result.stdout
+    assert "deleted branch merged_in_use" in result.stdout
+
+
+def test_dirty_in_use_worktree_is_preserved(tmp_path):
+    repo, worktree_path = init_repo_with_merged_branches(tmp_path)
+    # Drop an untracked-not-ignored file in the worktree so worktree removal
+    # refuses safely.
+    (worktree_path / "untracked.txt").write_text("untracked\n", encoding="utf-8")
 
     result = run(
         [str(SCRIPT_PATH)],
@@ -100,7 +120,8 @@ def test_deletes_in_use_branches_when_second_prompt_confirmed(tmp_path):
     assert result.returncode == 0
     assert not branch_exists(repo, "merged_free")
     assert branch_exists(repo, "merged_in_use")
-    assert "Failed to delete: 1 branches" in result.stdout
+    assert worktree_path.exists()
+    assert "Could not remove worktree" in result.stdout
 
 
 def test_uses_main_as_merge_target_not_current_head(tmp_path):
@@ -167,6 +188,7 @@ def test_dry_run_reports_buckets_and_deletes_nothing(tmp_path):
     assert "Merged branches currently checked out in other worktrees" in result.stdout
     assert "merged_free" in result.stdout
     assert "merged_in_use" in result.stdout
+    assert "(worktree:" in result.stdout
     assert branch_exists(repo, "merged_free")
     assert branch_exists(repo, "merged_in_use")
 
@@ -182,5 +204,5 @@ def test_only_in_use_branch_shows_no_immediate_deletion_message(tmp_path):
 
     assert result.returncode == 0
     assert "No merged branches are eligible for immediate deletion." in result.stdout
-    assert "Merged branches currently checked out in other worktrees" in result.stdout
+    assert "Merged branches checked out in other worktrees" in result.stdout
     assert branch_exists(repo, "merged_in_use")
